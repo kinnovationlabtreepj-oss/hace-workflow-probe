@@ -1,0 +1,44 @@
+name: Synthetic workflow-owner probe
+on:
+  workflow_call:
+    inputs:
+      owner_repo: {type: string, required: true}
+      revision: {type: string, required: true}
+      marker_sha256: {type: string, required: true}
+      slot: {type: string, required: true}
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: caller
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: executor
+          persist-credentials: false
+      - name: Verify synthetic owner and revision
+        shell: bash
+        env:
+          EXECUTOR: ${{ job.workflow_repository }}
+          EXECUTOR_SHA: ${{ job.workflow_sha }}
+          APPROVED_REPO: ${{ inputs.owner_repo }}
+          APPROVED_SHA: ${{ inputs.revision }}
+          MARKER_SHA: ${{ inputs.marker_sha256 }}
+          DISPATCH_SLOT: ${{ github.event.inputs.environment }}
+          SELECTED_SLOT: ${{ inputs.slot }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$DISPATCH_SLOT" == test && "$SELECTED_SLOT" == "$DISPATCH_SLOT" ]]
+          [[ "$EXECUTOR" == "$APPROVED_REPO" && "$EXECUTOR_SHA" == "$APPROVED_SHA" ]]
+          [[ "$GITHUB_REPOSITORY" != "$EXECUTOR" ]]
+          [[ "$(git -C caller rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C executor rev-parse HEAD)" == "$EXECUTOR_SHA" ]]
+          [[ "$(sha256sum executor/marker.txt | cut -d ' ' -f1)" == "$MARKER_SHA" ]]
+          printf 'caller=%s executor=%s executor_sha=%s slot=%s\n' "$GITHUB_SHA" "$EXECUTOR" "$EXECUTOR_SHA" "$SELECTED_SLOT"
